@@ -130,6 +130,17 @@ async function compile(spec: ParserSpec, dir: string) {
     await run(["tree-sitter", "build", "--output", `${PARSERS}/${spec.name}.${libExt}`], work);
 }
 
+// Languages whose upstream grammar repos ship only additive queries, relying on
+// nvim-treesitter's own inherits modelines. We replicate that here so Neovim's
+// native treesitter picks up the base language highlighting automatically.
+const QUERY_INHERITS: Record<string, Partial<Record<string, string>>> = {
+    typescript:      { "highlights.scm": "javascript" },
+    tsx:             { "highlights.scm": "javascript,jsx" },
+    jsx:             { "highlights.scm": "javascript" },
+    jsdoc:           { "highlights.scm": "javascript" },
+    ocaml_interface: { "highlights.scm": "ocaml" },
+};
+
 async function installQueries(spec: ParserSpec, dir: string) {
     const work = spec.subdir ? `${dir}/${spec.subdir}` : dir;
     const src = (await exists(`${work}/queries`)) ? `${work}/queries` : `${dir}/queries`;
@@ -138,8 +149,63 @@ async function installQueries(spec: ParserSpec, dir: string) {
     const dst = `${QUERIES}/${spec.name}`;
     await Deno.mkdir(dst, { recursive: true });
 
+    // Custom query overrides for specific languages
+    if (spec.name === "kdl") {
+        const kdlHighlights = `; Types in parenthesis like (type)
+(type) @type
+
+; Builtin types like (annotation_type)
+(annotation_type) @type.builtin
+
+; Properties (like key=value, key is the prop)
+(prop (identifier) @property)
+
+; Variables (other loose identifiers)
+((identifier) @variable)
+
+; Nodes (the first word on a line like 'parser', 'repo') - overrides generic identifiers
+(node (identifier) @function)
+
+; Operators
+[
+ "="
+ "+"
+ "-"
+] @operator
+
+; Literals
+(string) @string
+(escape) @string.escape
+(number) @number
+(number (decimal) @number.float)
+(number (exponent) @number.float)
+(boolean) @boolean
+"null" @constant.builtin
+
+; Punctuation
+["{" "}"] @punctuation.bracket
+["(" ")"] @punctuation.bracket
+[";"] @punctuation.delimiter
+
+; Comments
+[
+  (single_line_comment)
+  (multi_line_comment)
+] @comment @spell
+
+(node (node_comment)) @comment
+(node (node_field (node_field_comment))) @comment
+(node_children (node_children_comment)) @comment
+`;
+        await Deno.writeTextFile(`${dst}/highlights.scm`, kdlHighlights);
+    }
+
     for await (const e of Deno.readDir(src)) {
         if (!e.isFile || !e.name.endsWith(".scm")) continue;
+        
+        // Skip writing highlights if we provided a custom override above
+        if (spec.name === "kdl" && e.name === "highlights.scm") continue;
+
         let content = await Deno.readTextFile(`${src}/${e.name}`);
         content = content
             .replace(/\s*\(#is-not\?\s+[^)]+\)/g, "")
@@ -151,11 +217,10 @@ async function installQueries(spec: ParserSpec, dir: string) {
         if (spec.name === "sql") {
             content = content.replace(/#match\?/g, "#lua-match?");
         }
-
-        // SQL upstream queries use Lua patterns (%d, %s, etc.) inside #match?
-        // which Neovim's vim regex can't parse. Swap to #lua-match?.
-        if (spec.name === "sql") {
-            content = content.replace(/#match\?/g, "#lua-match?");
+        // Prepend inherits modeline if needed and not already present
+        const inherits = QUERY_INHERITS[spec.name]?.[e.name];
+        if (inherits && !content.includes("; inherits:")) {
+            content = `; inherits: ${inherits}\n\n${content}`;
         }
         await Deno.writeTextFile(`${dst}/${e.name}`, content);
     }
