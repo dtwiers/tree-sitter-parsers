@@ -141,6 +141,18 @@ async function installQueries(spec: ParserSpec, dir: string) {
             .replace(/\s*\(#is-not\?\s+[^)]+\)/g, "")
             .replace(/\s*\(#is\?\s+[^)]+\)/g, "")
             .replace(/\n{3,}/g, "\n\n");
+
+        // SQL upstream queries use Lua patterns (%d, %s, etc.) inside #match?
+        // which Neovim's vim regex can't parse. Swap to #lua-match?.
+        if (spec.name === "sql") {
+            content = content.replace(/#match\?/g, "#lua-match?");
+        }
+
+        // SQL upstream queries use Lua patterns (%d, %s, etc.) inside #match?
+        // which Neovim's vim regex can't parse. Swap to #lua-match?.
+        if (spec.name === "sql") {
+            content = content.replace(/#match\?/g, "#lua-match?");
+        }
         await Deno.writeTextFile(`${dst}/${e.name}`, content);
     }
 }
