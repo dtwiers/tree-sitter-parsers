@@ -23,6 +23,10 @@ const encoder = new TextEncoder();
 const tracker: Map<string, { status: string; ok?: boolean }> = new Map();
 const libExt = (Deno.build.os === "darwin") ? "dylib" : "so";
 
+const INHERIT_MAP: Record<string, string> = {
+    ecma: "javascript",
+};
+
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 async function exists(p: string) {
@@ -157,6 +161,49 @@ async function installQueries(spec: ParserSpec, dir: string) {
     }
 }
 
+// ── inheritance resolution ───────────────────────────────────────────────────
+
+async function resolveInheritsFor(
+    lang: string,
+    fileName: string,
+    visited: Set<string> = new Set(),
+): Promise<string | null> {
+    if (visited.has(lang)) return null;
+    visited.add(lang);
+
+    const filePath = `${QUERIES}/${lang}/${fileName}`;
+    if (!(await exists(filePath))) return null;
+
+    let content = await Deno.readTextFile(filePath);
+    const match = content.match(/^;\s*inherits:\s*(\S+)/m);
+    if (!match) return content;
+
+    const parentName = match[1].replace(/,.*$/, "").trim();
+    const resolved = INHERIT_MAP[parentName] || parentName;
+    const parentContent = await resolveInheritsFor(resolved, fileName, visited);
+
+    content = content.replace(/^;\s*inherits:.*\n?/m, "");
+
+    if (parentContent) {
+        return parentContent + "\n" + content;
+    }
+    return content;
+}
+
+async function resolveAllInherits() {
+    for await (const dirEntry of Deno.readDir(QUERIES)) {
+        if (!dirEntry.isDirectory) continue;
+        const langDir = `${QUERIES}/${dirEntry.name}`;
+        for await (const fileEntry of Deno.readDir(langDir)) {
+            if (!fileEntry.isFile || !fileEntry.name.endsWith(".scm")) continue;
+            const merged = await resolveInheritsFor(dirEntry.name, fileEntry.name);
+            if (merged) {
+                await Deno.writeTextFile(`${langDir}/${fileEntry.name}`, merged);
+            }
+        }
+    }
+}
+
 // ── progress display ─────────────────────────────────────────────────────────
 
 let lines = 0;
@@ -236,6 +283,8 @@ async function main() {
     await Array.fromAsync(pooledMap(CONCURRENCY, specs, buildOne));
 
     stopDrawing();
+
+    await resolveAllInherits();
 }
 
 await main();
