@@ -137,7 +137,6 @@ const QUERY_INHERITS: Record<string, Partial<Record<string, string>>> = {
     typescript:      { "highlights.scm": "javascript" },
     tsx:             { "highlights.scm": "javascript,jsx" },
     jsx:             { "highlights.scm": "javascript" },
-    jsdoc:           { "highlights.scm": "javascript" },
     ocaml_interface: { "highlights.scm": "ocaml" },
 };
 

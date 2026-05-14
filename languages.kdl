@@ -24,6 +24,10 @@ parser "elixir" {
     repo "https://github.com/elixir-lang/tree-sitter-elixir"
 }
 
+parser "eex" {
+    repo "https://github.com/connorlay/tree-sitter-eex"
+}
+
 parser "fish" {
     repo "https://github.com/ram02z/tree-sitter-fish"
 }
@@ -46,6 +50,10 @@ parser "gitignore" {
 
 parser "haskell" {
     repo "https://github.com/tree-sitter/tree-sitter-haskell"
+}
+
+parser "heex" {
+    repo "https://github.com/phoenixframework/tree-sitter-heex"
 }
 
 parser "html" {
